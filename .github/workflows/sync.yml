@@ -1,0 +1,39 @@
+name: Sincronizar catálogo
+on:
+  schedule: [{ cron: "0 * * * *" }]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: sync-catalogo, cancel-in-progress: false }
+jobs:
+  robot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix: { bloque: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/sync-bloque.js ${{ matrix.bloque }}
+        env:
+          PROVIDER_URL: ${{ secrets.PROVIDER_URL }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          SHEETS_WEBHOOK_URL: ${{ secrets.SHEETS_WEBHOOK_URL }}
+          SHEETS_SECRET: ${{ secrets.SHEETS_SECRET }}
+          DESC_BLOQUEAR: ${{ secrets.DESC_BLOQUEAR }}
+      - name: Guardar bloque
+        run: |
+          git config user.name "zavra-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/bloque-${{ matrix.bloque }}.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Catálogo bloque ${{ matrix.bloque }}"
+          for i in 1 2 3 4 5; do
+            git pull --rebase && git push && exit 0
+            sleep $((i * 5))
+          done
+          exit 1
