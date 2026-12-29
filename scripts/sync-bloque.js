@@ -2,12 +2,9 @@
 const fs = require("fs"), crypto = require("crypto"), cheerio = require("cheerio");
 const { PROVIDER_URL, CLOUDINARY_CLOUD_NAME: CLOUD, CLOUDINARY_API_KEY: KEY, CLOUDINARY_API_SECRET: SECRET,
   SHEETS_WEBHOOK_URL, SHEETS_SECRET, DESC_BLOQUEAR = "" } = process.env;
-const BLOQUES = {
-  1: ["NUEVOS PRODUCTOS","TECNOLOGÍA / GADGETS Y ACCESORIOS","VAPEADORES"],
-  2: ["HOGAR Y COCINA","HERRAMIENTAS / FERRETERÍA","MASCOTAS"],
-  3: ["JUGUETERÍA INFANTIL","SALUD Y BELLEZA","Moda","GORRAS"],
-  4: ["MOTOS / BICIS / AUTOS","REMATES"]
-};
+// Mismos nombres que usa js/app.js
+const CATEGORIAS = ["Nuevos Productos","Tecnología / Gadgets y Accesorios","Herramientas / Ferretería","Salud y Belleza","Hogar y Cocina","Vapeadores","Mascotas","Juguetería Infantil","Remates","Motos / Bicis / Autos","Moda","Gorras"];
+const CONCURRENCIA = 5;
 const n = process.argv[2], archivo = `data/bloque-${n}.json`;
 const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const sha1 = s => crypto.createHash("sha1").update(s).digest("hex");
@@ -52,9 +49,9 @@ async function subir(origen, previas) {
   if (!r.ok) throw new Error(`Cloudinary ${r.status}`);
   return (await r.json()).secure_url;
 }
-async function enlaces(urlCategoria) {
+async function listaMaestra() {
   const out = new Set(), vistas = new Set();
-  let url = urlCategoria;
+  let url = PROVIDER_URL;
   while (url && !vistas.has(url)) {
     vistas.add(url);
     const $ = await html(url);
@@ -62,10 +59,29 @@ async function enlaces(urlCategoria) {
     const sig = $(".pagination li:not(.disabled):last-child a").attr("href");
     url = sig && abs(sig);
   }
-  return [...out];
+  const num = u => Number(u.match(/-(\d+)$/)?.[1] || 0);
+  // Orden fijo por id: los 4 robots cortan la misma lista en los mismos puntos
+  return [...out].sort((a, b) => num(a) - num(b) || a.localeCompare(b));
 }
-async function producto(url, categoria, previo) {
+function categorizar($, previo) {
+  const textos = $("#product_detail .breadcrumb li, #product_details .breadcrumb li, #product_detail a[href*='/shop/category/'], #product_details a[href*='/shop/category/']")
+    .toArray().flatMap(e => $(e).text().split(/\s+\/\s+(?=\S)|\n/)).map(t => t.trim()).filter(Boolean);
+  // El texto completo de cada miga se compara primero: varias categorías llevan "/"
+  const enteros = $(".breadcrumb li, #product_detail a[href*='/shop/category/']").toArray().map(e => $(e).text().trim());
+  const claves = new Set([...enteros, ...textos].map(norm));
+  if (claves.has("prueba")) return null;
+  const halladas = CATEGORIAS.filter(c => claves.has(norm(c)));
+  const cinta = norm($("#product_detail .o_ribbon, #product_details .o_ribbon").text());
+  return {
+    categoria: halladas.find(c => c !== CATEGORIAS[0]) || halladas[0] || previo?.categoria || "Sin categoría",
+    nuevo: halladas.includes(CATEGORIAS[0]) || cinta.includes("nuevo"),
+    migas: enteros.slice(0, -1).join(" > ")
+  };
+}
+async function producto(url, previo) {
   const $ = await html(url);
+  const cat = categorizar($, previo);
+  if (!cat) return null;
   const id = Number(url.match(/-(\d+)$/)?.[1] || $("input[name=product_template_id]").val());
   const raiz = $("#product_detail, #product_details").first();
   const costo = Number($("#product_detail [itemprop=price], #product_details [itemprop=price]").first().text().replace(/[^\d.]/g, ""))
@@ -77,41 +93,46 @@ async function producto(url, categoria, previo) {
   const descripcion = limpiar([...new Set(bloque.toArray().map(e => $(e).text().trim()))].filter(Boolean).join("\n"));
   const fuentes = [...new Set($("#o-carousel-product .carousel-item img, img[itemprop=image]").toArray()
     .map(i => $(i).attr("data-zoom-image") || $(i).attr("src")).filter(s => s && !s.startsWith("data:")).map(abs))];
-  const imagenes = [];
-  for (const f of fuentes.slice(0, 6)) {
-    try { imagenes.push(await subir(f, previo?.imagenes || [])); }
-    catch (e) { console.warn(`Imagen omitida (id ${id}): ${e.message}`); }
-  }
-  return { publico: {id, nombre, descripcion, categoria, imagenes, nuevo: categoria === "NUEVOS PRODUCTOS", precio: precioVenta(costo)}, url };
+  const subidas = await Promise.allSettled(fuentes.slice(0, 6).map(f => subir(f, previo?.imagenes || [])));
+  const imagenes = subidas.filter(r => r.status === "fulfilled").map(r => r.value);
+  if (imagenes.length < subidas.length) console.warn(`Imágenes omitidas en id ${id}: ${subidas.length - imagenes.length}`);
+  return { publico: {id, nombre, descripcion, categoria: cat.categoria, imagenes, nuevo: cat.nuevo, precio: precioVenta(costo)}, url, migas: cat.migas };
 }
 
 (async () => {
-  if (!PROVIDER_URL || !BLOQUES[n]) throw new Error("Falta PROVIDER_URL o el número de bloque");
-  const anteriores = fs.existsSync(archivo) ? JSON.parse(fs.readFileSync(archivo, "utf8")) : [];
-  const $ = await html(PROVIDER_URL);
-  const cats = new Map($("a[href*='/shop/category/']").toArray().map(a => [norm($(a).text()), abs($(a).attr("href"))]));
+  if (!PROVIDER_URL || !["1","2","3","4"].includes(n)) throw new Error("Falta PROVIDER_URL o el número de bloque (1 a 4)");
+  // Productos ya publicados en cualquier bloque: un producto puede cambiar de cuarto
+  const anteriores = new Map([1,2,3,4].flatMap(i => {
+    const f = `data/bloque-${i}.json`;
+    return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : [];
+  }).map(p => [p.id, p]));
+
+  const todos = await listaMaestra();
+  const corte = i => Math.floor(todos.length * i / 4);
+  const lista = todos.slice(corte(n - 1), corte(Number(n)));
+  console.log(`Lista maestra: ${todos.length}. Bloque ${n}: índices ${corte(n - 1)} a ${corte(Number(n)) - 1} (${lista.length})`);
+
   const salida = new Map(), privados = [];
-  for (const categoria of BLOQUES[n]) {
-    const link = cats.get(norm(categoria));
-    // Si una categoría no aparece o falla, se aborta y se conserva el JSON anterior
-    if (!link) throw new Error(`No se encontró la categoría ${categoria}`);
-    const lista = await enlaces(link);
-    console.log(`${categoria}: ${lista.length}`);
-    for (let i = 0; i < lista.length; i += 4) {
-      await Promise.all(lista.slice(i, i+4).map(async url => {
-        const previo = anteriores.find(p => url.endsWith(`-${p.id}`));
-        try {
-          const r = await producto(url, categoria, previo);
-          if (!salida.has(r.publico.id)) salida.set(r.publico.id, r.publico);
-          privados.push({id: r.publico.id, nombre: r.publico.nombre, url_proveedor: r.url, precio: r.publico.precio});
-        } catch (e) {
-          console.warn(`Ficha con error: ${e.message}`);
-          if (previo) salida.set(previo.id, previo);
-        }
-      }));
-    }
+  let errores = 0, pruebas = 0, sinCategoria = 0;
+  for (let i = 0; i < lista.length; i += CONCURRENCIA) {
+    await Promise.all(lista.slice(i, i + CONCURRENCIA).map(async url => {
+      const previo = anteriores.get(Number(url.match(/-(\d+)$/)?.[1]));
+      try {
+        const r = await producto(url, previo);
+        if (!r) { pruebas++; return; }
+        if (r.publico.categoria === "Sin categoría" && sinCategoria++ < 5) console.warn(`Categoría no reconocida. Migas: "${r.migas}"`);
+        salida.set(r.publico.id, r.publico);
+        privados.push({id: r.publico.id, nombre: r.publico.nombre, url_proveedor: r.url, precio: r.publico.precio});
+      } catch (e) {
+        errores++;
+        console.warn(`Ficha con error: ${e.message}`);
+        if (previo) salida.set(previo.id, previo);
+      }
+    }));
   }
+  console.log(`Guardados: ${salida.size}. Errores: ${errores}. Prueba descartados: ${pruebas}. Sin categoría: ${sinCategoria}`);
   if (!salida.size) throw new Error("0 productos: no se sobrescribe el catálogo");
+  if (sinCategoria > salida.size / 2) throw new Error("Más de la mitad sin categoría: revisar el selector de migas. No se sobrescribe");
   fs.writeFileSync(archivo, JSON.stringify([...salida.values()].sort((a,b) => b.id - a.id), null, 1));
   if (SHEETS_WEBHOOK_URL) {
     const r = await fetch(SHEETS_WEBHOOK_URL, {method:"POST", body: JSON.stringify({action:"sync_inventario", secret:SHEETS_SECRET, productos:privados})});
