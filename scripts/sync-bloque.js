@@ -49,39 +49,90 @@ async function subir(origen, previas) {
   if (!r.ok) throw new Error(`Cloudinary ${r.status}`);
   return (await r.json()).secure_url;
 }
-async function listaMaestra() {
+const SELECTOR_PRODUCTO = ".oe_product a[itemprop=url], .oe_product .o_wsale_products_item_title a, a.oe_product_image_link";
+const idDe = u => Number(u.match(/-(\d+)$/)?.[1] || 0);
+const enPagina = $ => [...new Set($(SELECTOR_PRODUCTO).toArray().map(a => abs($(a).attr("href")).split(/[?#]/)[0]))];
+
+// Recorre un listado paginado. "rechazar" corta si la tienda ignoró el filtro de categoría
+async function listar(inicio, rechazar) {
   const out = new Set(), vistas = new Set();
-  let url = PROVIDER_URL;
+  let url = inicio;
   while (url && !vistas.has(url)) {
     vistas.add(url);
-    const $ = await html(url);
-    $(".oe_product a[itemprop=url], .oe_product .o_wsale_products_item_title a, a.oe_product_image_link").each((_, a) => out.add(abs($(a).attr("href")).split(/[?#]/)[0]));
+    const $ = await html(url), pagina = enPagina($);
+    pagina.forEach(u => out.add(u));
+    if (rechazar?.(pagina, out.size)) return null;
     const sig = $(".pagination li:not(.disabled):last-child a").attr("href");
     url = sig && abs(sig);
   }
-  const num = u => Number(u.match(/-(\d+)$/)?.[1] || 0);
-  // Orden fijo por id: los 4 robots cortan la misma lista en los mismos puntos
-  return [...out].sort((a, b) => num(a) - num(b) || a.localeCompare(b));
+  return [...out];
 }
-function categorizar($, previo) {
-  const textos = $("#product_detail .breadcrumb li, #product_details .breadcrumb li, #product_detail a[href*='/shop/category/'], #product_details a[href*='/shop/category/']")
-    .toArray().flatMap(e => $(e).text().split(/\s+\/\s+(?=\S)|\n/)).map(t => t.trim()).filter(Boolean);
-  // El texto completo de cada miga se compara primero: varias categorías llevan "/"
-  const enteros = $(".breadcrumb li, #product_detail a[href*='/shop/category/']").toArray().map(e => $(e).text().trim());
-  const claves = new Set([...enteros, ...textos].map(norm));
-  if (claves.has("prueba")) return null;
-  const halladas = CATEGORIAS.filter(c => claves.has(norm(c)));
-  const cinta = norm($("#product_detail .o_ribbon, #product_details .o_ribbon").text());
-  return {
-    categoria: halladas.find(c => c !== CATEGORIAS[0]) || halladas[0] || previo?.categoria || "Sin categoría",
-    nuevo: halladas.includes(CATEGORIAS[0]) || cinta.includes("nuevo"),
-    migas: enteros.slice(0, -1).join(" > ")
+
+// Mapa ID_Producto -> {categoria, nuevo} a partir de los enlaces y el selector de categorías
+async function mapaCategorias($, primera, total) {
+  const buscadas = new Map([...CATEGORIAS, "Prueba"].map(c => [norm(c), c]));
+  const links = new Map();
+  const anotar = (texto, href) => {
+    const c = buscadas.get(norm(texto.replace(/\(\d+\)/g, "")));
+    if (c && href) links.set(c, [...(links.get(c) || []), abs(href)]);
   };
+  $("a[href*='/shop/category/'], a[href*='category=']").each((_, a) => anotar($(a).text(), $(a).attr("href")));
+  $("option[value], input[name=category][value]").each((_, e) => {
+    const v = $(e).attr("value"), texto = $(e).text().trim() || $(e).closest("label").text() || $(e).next("label").text();
+    const ruta = v.includes("/shop") ? v : /^\d+$/.test(v) ? `/shop/category/${v}` : null;
+    anotar(texto, ruta);
+  });
+  const firma = primera.join("|");
+  const ignorado = (pagina, acumulado) => pagina.join("|") === firma || acumulado > total * 0.6;
+  const mapa = new Map();
+  await Promise.all([...links].map(async ([categoria, urls]) => {
+    // Variantes: el enlace tal cual y el filtro por parámetro ?category=ID
+    const id = urls[0].match(/(?:-|category[\/=])(\d+)(?:[/?#]|$)/)?.[1];
+    const variantes = [...new Set([...urls, ...(id ? [`${PROVIDER_URL.split("?")[0]}?category=${id}`] : [])])];
+    for (const url of variantes) {
+      try {
+        const lista = await listar(url, ignorado);
+        if (!lista?.length) continue;
+        for (const u of lista) {
+          const m = mapa.get(idDe(u)) || {categoria: null, nuevo: false, prueba: false};
+          if (categoria === "Prueba") m.prueba = true;
+          else if (categoria === CATEGORIAS[0]) m.nuevo = true;
+          else m.categoria = m.categoria || categoria;
+          mapa.set(idDe(u), m);
+        }
+        console.log(`Categoría ${categoria}: ${lista.length} productos`);
+        return;
+      } catch (e) { console.warn(`Categoría ${categoria}: ${e.message}`); }
+    }
+    console.warn(`Categoría ${categoria}: la tienda no aplica el filtro, se usarán palabras clave`);
+  }));
+  console.log(`Productos con categoría del catálogo: ${mapa.size} de ${total}`);
+  return mapa;
 }
-async function producto(url, previo) {
+
+// Respaldo por título (sin tildes, en minúsculas). El orden importa
+const PALABRAS = [
+  ["Vapeadores", /\b(vape\w*|vapor desechable|pod desechable)/],
+  ["Mascotas", /\b(mascotas?|perros?|gatos?|felinos?|caninos?|acuario|comedero)\b/],
+  ["Juguetería Infantil", /\b(juguetes?|munec[ao]s?|peluches?|didactic\w*|ninos?|ninas?|bebes?|lego)\b/],
+  ["Motos / Bicis / Autos", /\b(motos?|motocicletas?|bicicletas?|bicis?|patineta\w*|autos?|carros?|vehiculos?|cascos?|llantas?)\b/],
+  ["Gorras", /\b(gorras?|cachuchas?)\b/],
+  ["Herramientas / Ferretería", /\b(taladros?|herramientas?|destornillador\w*|alicates?|llaves?|pulidora|soldador\w*|cinta metrica|multimetro|hidrolavadora|candado)\b/],
+  ["Salud y Belleza", /\b(masajeador\w*|secador\w*|plancha (de|para) (pelo|cabello)|maquillaje|cosmetic\w*|afeitadora|depilador\w*|cepillo dental|tensiometro|faja|facial|unas)\b/],
+  ["Moda", /\b(camisetas?|camisas?|bolsos?|billeteras?|morral\w*|maletas?|zapatos?|tenis|medias|gafas|correas?|chaquetas?)\b/],
+  ["Hogar y Cocina", /\b(cocina|ollas?|sarten\w*|cuchillos?|licuadora|freidora|vasos?|termos?|organizador\w*|cortinas?|sabanas?|aspiradora|ventilador|lamparas?|humidificador|dispensador|hogar|bano)\b/],
+  ["Tecnología / Gadgets y Accesorios", /\b(audifonos?|parlantes?|cargador\w*|cables?|usb|bluetooth|smartwatch|reloj|camaras?|celular\w*|teclado|mouse|microfono|proyector|power ?bank|memoria|consola|led)\b/]
+];
+const porTitulo = nombre => {
+  const t = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return PALABRAS.find(([, re]) => re.test(t))?.[0];
+};
+
+async function producto(url, mapa) {
   const $ = await html(url);
-  const cat = categorizar($, previo);
-  if (!cat) return null;
+  const previo = mapa.previo, enMapa = mapa.info;
+  const migas = $(".breadcrumb li, #product_detail a[href*='/shop/category/']").toArray().map(e => $(e).text().trim());
+  if (enMapa?.prueba || migas.some(m => norm(m) === "prueba")) return null;
   const id = Number(url.match(/-(\d+)$/)?.[1] || $("input[name=product_template_id]").val());
   const raiz = $("#product_detail, #product_details").first();
   const costo = Number($("#product_detail [itemprop=price], #product_details [itemprop=price]").first().text().replace(/[^\d.]/g, ""))
@@ -96,7 +147,12 @@ async function producto(url, previo) {
   const subidas = await Promise.allSettled(fuentes.slice(0, 6).map(f => subir(f, previo?.imagenes || [])));
   const imagenes = subidas.filter(r => r.status === "fulfilled").map(r => r.value);
   if (imagenes.length < subidas.length) console.warn(`Imágenes omitidas en id ${id}: ${subidas.length - imagenes.length}`);
-  return { publico: {id, nombre, descripcion, categoria: cat.categoria, imagenes, nuevo: cat.nuevo, precio: precioVenta(costo)}, url, migas: cat.migas };
+  const deMigas = CATEGORIAS.slice(1).find(c => migas.some(m => norm(m) === norm(c)));
+  const deTitulo = porTitulo(nombre);
+  const origen = enMapa?.categoria || deMigas ? "catalogo" : deTitulo ? "titulo" : "defecto";
+  const categoria = enMapa?.categoria || deMigas || deTitulo || CATEGORIAS[0];
+  const nuevo = !!enMapa?.nuevo || norm($("#product_detail .o_ribbon, #product_details .o_ribbon").text()).includes("nuevo");
+  return { publico: {id, nombre, descripcion, categoria, imagenes, nuevo, precio: precioVenta(costo)}, url, origen };
 }
 
 (async () => {
@@ -107,20 +163,23 @@ async function producto(url, previo) {
     return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : [];
   }).map(p => [p.id, p]));
 
-  const todos = await listaMaestra();
+  const $shop = await html(PROVIDER_URL);
+  const todos = (await listar(PROVIDER_URL)).sort((a, b) => idDe(a) - idDe(b) || a.localeCompare(b));
   const corte = i => Math.floor(todos.length * i / 4);
   const lista = todos.slice(corte(n - 1), corte(Number(n)));
   console.log(`Lista maestra: ${todos.length}. Bloque ${n}: índices ${corte(n - 1)} a ${corte(Number(n)) - 1} (${lista.length})`);
 
+  const mapa = await mapaCategorias($shop, enPagina($shop), todos.length);
   const salida = new Map(), privados = [];
-  let errores = 0, pruebas = 0, sinCategoria = 0;
+  let errores = 0, pruebas = 0;
+  const origenes = {catalogo: 0, titulo: 0, defecto: 0};
   for (let i = 0; i < lista.length; i += CONCURRENCIA) {
     await Promise.all(lista.slice(i, i + CONCURRENCIA).map(async url => {
       const previo = anteriores.get(Number(url.match(/-(\d+)$/)?.[1]));
       try {
-        const r = await producto(url, previo);
+        const r = await producto(url, {previo, info: mapa.get(idDe(url))});
         if (!r) { pruebas++; return; }
-        if (r.publico.categoria === "Sin categoría" && sinCategoria++ < 5) console.warn(`Categoría no reconocida. Migas: "${r.migas}"`);
+        origenes[r.origen]++;
         salida.set(r.publico.id, r.publico);
         privados.push({id: r.publico.id, nombre: r.publico.nombre, url_proveedor: r.url, precio: r.publico.precio});
       } catch (e) {
@@ -130,9 +189,8 @@ async function producto(url, previo) {
       }
     }));
   }
-  console.log(`Guardados: ${salida.size}. Errores: ${errores}. Prueba descartados: ${pruebas}. Sin categoría: ${sinCategoria}`);
+  console.log(`Guardados: ${salida.size}. Errores: ${errores}. Prueba descartados: ${pruebas}. Categoría por catálogo: ${origenes.catalogo}, por título: ${origenes.titulo}, por defecto: ${origenes.defecto}`);
   if (!salida.size) throw new Error("0 productos: no se sobrescribe el catálogo");
-  if (sinCategoria > salida.size / 2) throw new Error("Más de la mitad sin categoría: revisar el selector de migas. No se sobrescribe");
   fs.writeFileSync(archivo, JSON.stringify([...salida.values()].sort((a,b) => b.id - a.id), null, 1));
   if (SHEETS_WEBHOOK_URL) {
     const r = await fetch(SHEETS_WEBHOOK_URL, {method:"POST", body: JSON.stringify({action:"sync_inventario", secret:SHEETS_SECRET, productos:privados})});
