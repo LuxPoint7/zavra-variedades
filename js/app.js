@@ -25,7 +25,7 @@ async function cargar() {
 function pintar() {
   const q = norm($("#q").value), cat = $("#cat").value, orden = $("#orden").value;
   const lista = productos.filter(p =>
-    (!cat || (cat === CATS[0] ? p.nuevo : norm(p.categoria) === norm(cat))) && norm(p.nombre + p.descripcion).includes(q));
+    (!cat || (cat === CATS[0] && p.nuevo) || norm(p.categoria) === norm(cat)) && norm(p.nombre + p.descripcion).includes(q));
   lista.sort((a,b) => orden === "asc" ? a.precio-b.precio : orden === "desc" ? b.precio-a.precio :
     orden === "az" ? a.nombre.localeCompare(b.nombre,"es") : b.nuevo-a.nuevo);
   const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
