@@ -29,10 +29,17 @@ function limpiar(t) {
     t = t.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "");
   return t.replace(/[^\S\n]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 }
+// [costo máximo del tramo, multiplicador, ganancia mínima]
+const TRAMOS = [[8000,1.80,4500],[20000,1.55,8000],[45000,1.48,15000],[90000,1.42,22000],
+  [180000,1.35,38000],[350000,1.28,55000],[Infinity,1.20,90000]];
 function precioVenta(c) {
-  if (c > 350000) return Math.ceil(Math.max(c + 50000, c * 1.13) / 1000) * 1000;
-  const [, g] = [[5000,2500],[10000,5000],[20000,8000],[40000,12000],[80000,18000],[150000,30000],[350000,50000]].find(([tope]) => c <= tope);
-  return Math.ceil((c + g) / 100) * 100;
+  let piso = 0; // precio en el tope del tramo anterior: ningún tramo vende por debajo
+  for (const [tope, m, g] of TRAMOS) {
+    // Se quitan los decimales de coma flotante antes de redondear hacia arriba
+    const precio = x => Math.max(piso, Math.ceil(Math.round(Math.max(x * m, x + g)) / 500) * 500);
+    if (c <= tope) return precio(c);
+    piso = precio(tope);
+  }
 }
 async function subir(origen, previas) {
   const id = "zavra/" + sha1(origen).slice(0, 20);
@@ -141,7 +148,8 @@ async function producto(url, mapa) {
   if (!id || !nombre || !costo) throw new Error("ficha incompleta");
   const bloque = $("#product_full_description, #o_wsale_product_details_description, [itemprop=description], #product_details .text-muted");
   bloque.find("br").replaceWith("\n"); bloque.find("p,li,div,h2,h3").append("\n");
-  const descripcion = limpiar([...new Set(bloque.toArray().map(e => $(e).text().trim()))].filter(Boolean).join("\n"));
+  const descripcion = limpiar([...new Set(bloque.toArray().map(e => $(e).text().trim()))].filter(Boolean).join("\n"))
+    .replace(/^(?:\s*\$\s?\d[\d.,]*\s*)+/, ""); // precio del proveedor al inicio
   const fuentes = [...new Set($("#o-carousel-product .carousel-item img, img[itemprop=image]").toArray()
     .map(i => $(i).attr("data-zoom-image") || $(i).attr("src")).filter(s => s && !s.startsWith("data:")).map(abs))];
   const subidas = await Promise.allSettled(fuentes.slice(0, 6).map(f => subir(f, previo?.imagenes || [])));
