@@ -1,33 +1,5 @@
 [
  {
-  "id": 13254,
-  "nombre": "TREN CAMINADOR MULTIFUNCIONAL 5 EN 1 PARA BEBES",
-  "descripcion": "CARACTERISTICAS\nTren caminador multifuncional 5 en 1\nFunciones de caminador y carrito\nIncluye actividades didácticas e interactivas\nLuces y sonido, recomendado para bebés de 10 meses\nPeso máximo : 10 kg\nMedidas : 68,5 (Largo) × 21,8 (ancho) × 42 (Alto) CM\n‼️El Tren Caminador Multifuncional 5 en 1 es una opción ideal para acompañar a los bebés durante la etapa de sus primeros pasos, combinando entretenimiento, exploración y actividades didácticas en un atractivo diseño inspirado en un tren. Su estructura permite utilizarlo como caminador y carrito, ofreciendo diferentes formas de interacción\nEnvío: $25.000 en 1 a 3 días hábiles",
-  "categoria": "Juguetería Infantil",
-  "imagenes": [
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576461/zavra/0a091e69ca404e7034af.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576461/zavra/8f51da2bb6410eeba63d.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576462/zavra/f63e4f3bd3a39fa4ac61.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576463/zavra/2d482480ecd3f2f491ae.webp"
-  ],
-  "nuevo": false,
-  "precio": 269000
- },
- {
-  "id": 13252,
-  "nombre": "CAMION MONSTER TRUCK CON DINOSAURIOS",
-  "descripcion": "CARACTERISTICAS\nCamion monster temática de dinosaurios\nCon 6 ruedas grandes\nIncluye 6 figuras de dinosaurios\nRecomendado para niños mayores de 3 años\nIncorpora un práctico estuche temático Dinosaur Escape\nSu diseño combina vehículos, dinosaurios y aventuras\n‼️Prepárate para una aventura jurásica llena de acción El Camión Transportador 6x6 Dinosaur Escape es un divertido set de juego inspirado en dinosaurios, ideal para estimular la imaginación y crear emocionantes historias de exploración y rescate\nEnvío: $25.000 en 1 a 3 días hábiles",
-  "categoria": "Nuevos Productos",
-  "imagenes": [
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576948/zavra/bc51d6fe060ac4ca101c.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576949/zavra/78f776e108d9277c141d.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576950/zavra/e9140e861ff6df3a2b7c.webp",
-   "https://res.cloudinary.com/amju70rr/image/upload/v1798576950/zavra/921c709471977733c328.webp"
-  ],
-  "nuevo": false,
-  "precio": 121000
- },
- {
   "id": 13235,
   "nombre": "SET DE CAMIONES MAQUINAS DE CONTRUCCION",
   "descripcion": "CARACTERISTICAS\nVariedad de vehículos y maquinaria de construcción\nPiezas móviles para un juego más divertido\nIncluye señales de tránsito y accesorios\nDiseño llamativo en amarillo y negro\nIdeal para regalar y estimular la imaginación\nEdad recomendada: 3 años en adelante\n‼️Este completo equipo de maquinaria pesada te pone al mando de una grúa con brazo, una excavadora, una hormigonera y una volqueta, cada uno con partes móviles realistas para cavar, levantar y transportar como en una obra de verdad\nEnvío: $25.000 en 1 a 3 días hábiles",
@@ -2512,5 +2484,19 @@
   ],
   "nuevo": false,
   "precio": 256000
+ },
+ {
+  "id": 8438,
+  "nombre": "ASPIRADORA PEINE REMOVEDOR DE PIOJOS V-COMB",
+  "descripcion": "CARACTERISTICAS\nMaterial: Plástico + Aguja de acero inoxidable\nVoltaje: 110V\nDiseño elegante en color blanco que combina\nDiseñados para atrapar y eliminar las liendres más pequeñas\nFácil de limpiar y mantener, garantizando una higiene\nRetira el filtro de captura y lávalo después de cepillar\n!! Elimina los piojos y liendres de manera rápida y efectiva con nuestro peine eléctrico aspiradora de piojos. Este dispositivo es una alternativa a los tratamientos tradicionales, succionando los piojos de forma segura\nEnvío: $25.000 en 1 a 3 días hábiles",
+  "categoria": "Salud y Belleza",
+  "imagenes": [
+   "https://res.cloudinary.com/amju70rr/image/upload/v1798576565/zavra/68a9d1baab8d7fbdcba6.webp",
+   "https://res.cloudinary.com/amju70rr/image/upload/v1798576566/zavra/81827f5feb2bd2faef8f.webp",
+   "https://res.cloudinary.com/amju70rr/image/upload/v1798576567/zavra/24c49469df39d4e18b5a.webp",
+   "https://res.cloudinary.com/amju70rr/image/upload/v1798576567/zavra/8f47567572d59b1f6e24.webp"
+  ],
+  "nuevo": false,
+  "precio": 36000
  }
 ]
